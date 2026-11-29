@@ -1,0 +1,49 @@
+name: Publish SoX 1.5.0 wheel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-sox-1.5.0
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.0.0
+        with:
+          python-version: '3.11'
+      - name: Rebuild from verified PyPI source
+        env:
+          SOURCE_DATE_EPOCH: '1704067200'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 2 --max-time 45 -o sox-1.5.0.tar.gz https://files.pythonhosted.org/packages/3d/a2/d8e0d8fd7abf509ead4a2cb0fb24e5758b5330166bf9223d5cb9f98a7e8d/sox-1.5.0.tar.gz
+          curl -fLsS --retry 2 --max-time 45 -o setuptools-80.9.0-py3-none-any.whl https://files.pythonhosted.org/packages/a3/dc/17031897dae0efacfea57dfd3a82fdd2a2aeb58e0ff71b77b87e44edc772/setuptools-80.9.0-py3-none-any.whl
+          curl -fLsS --retry 2 --max-time 45 -o wheel-0.45.1-py3-none-any.whl https://files.pythonhosted.org/packages/0b/2c/87f3254fd8ffd29e4c02732eee68a83a1d3c346ae39bc6822dcbcb697f2b/wheel-0.45.1-py3-none-any.whl
+          sha256sum --check <<'CHECKSUMS'
+          12c7be5bb1f548d891fe11e82c08cf5f1a1d74e225298f60082e5aeb2469ada0  sox-1.5.0.tar.gz
+          062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922  setuptools-80.9.0-py3-none-any.whl
+          708e7481cc80179af0e556bbf0cc00b8444c7321e2700b8d8580231d13017248  wheel-0.45.1-py3-none-any.whl
+          CHECKSUMS
+          python -m zipfile -e setuptools-80.9.0-py3-none-any.whl build-lib
+          python -m zipfile -e wheel-0.45.1-py3-none-any.whl build-lib
+          tar -xzf sox-1.5.0.tar.gz
+          cd sox-1.5.0
+          PYTHONPATH="$RUNNER_TEMP/build-lib" python -c 'import os; from setuptools.build_meta import __legacy__; __legacy__.build_wheel(os.path.join(os.environ["RUNNER_TEMP"], "dist"))'
+          cd "$RUNNER_TEMP/dist"
+          sha256sum --check <<'CHECKSUMS'
+          10bef7f8c4d1a01389b22623b65f1d0dbdfffb86fb3e280b1d119284d4cbb3e1  sox-1.5.0-py3-none-any.whl
+          CHECKSUMS
+      - name: Create the fixed-version release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create sox-1.5.0 "$RUNNER_TEMP/dist/sox-1.5.0-py3-none-any.whl" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'SoX Python wheel 1.5.0' --latest=false --notes 'Universal Python wheel rebuilt from the unmodified PyPI sox 1.5.0 source using the pinned inputs in this repository. Upstream project: https://github.com/rabitt/pysox (BSD-3-Clause). Wheel SHA-256: 10bef7f8c4d1a01389b22623b65f1d0dbdfffb86fb3e280b1d119284d4cbb3e1.'
